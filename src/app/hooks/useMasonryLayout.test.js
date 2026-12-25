@@ -297,6 +297,19 @@ describe("useMasonryLayout virtual layout", () => {
     queryAll.mockRestore();
   });
 
+  it("does not reposition the folder when a clip loads with its known ratio", () => {
+    const videos = makeVideos(50, { aspectRatio: 9 / 16 });
+    const rendered = renderLayout({ videos, filteredVideos: videos });
+    act(() => flushFrames());
+    const before = rendered.result.current.getPositionById("clip-0");
+    act(() => {
+      // 360x638 is what a rounded preview of a 9:16 clip can report.
+      rendered.result.current.updateAspectRatio("clip-0", 360 / 638);
+      flushFrames();
+    });
+    expect(rendered.result.current.getPositionById("clip-0")).toBe(before);
+  });
+
   it("stays at the top while a folder streams in out of sorted order", () => {
     const videos = makeVideos(600);
     // The scan's first batch sorts last under Name ↓, so its top card moves

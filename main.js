@@ -35,7 +35,13 @@ const { initMetadataStore, getMetadataStore, resetDatabase } = require("./main/d
 const profileManager = require("./main/profile-manager");
 const { thumbnailCache } = require("./main/thumb-cache");
 const { createProxyManager } = require("./main/proxy-manager");
-const proxyManager = createProxyManager();
+const proxyManager = createProxyManager({
+  // Leave most cores for playback and for whatever is generating the clips.
+  concurrency: Math.max(
+    1,
+    Math.min(4, Math.floor(require("os").cpus().length / 4))
+  ),
+});
 const {
   createLastFrameCaptureService,
 } = require("./main/last-frame-capture");
@@ -319,6 +325,7 @@ const defaultSettings = {
     height: 900,
     x: undefined,
     y: undefined,
+    maximized: false,
   },
 };
 
@@ -1797,6 +1804,7 @@ function normaliseLoadedSettings(rawSettings) {
       height: clampInteger(bounds.height, defaultSettings.windowBounds.height, 600, 10_000),
       x: normalizeCoordinate(bounds.x),
       y: normalizeCoordinate(bounds.y),
+      maximized: bounds.maximized === true,
     },
   };
 }
@@ -2280,6 +2288,7 @@ async function createWindow() {
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     title: `Video Swarm v${appVersion}`,
   });
+  if (settings.windowBounds.maximized) createdWindow.maximize();
   mainWindow = createdWindow;
   // BrowserWindow.webContents throws once the window has been destroyed. Keep
   // the owner reference captured while the window is alive so late lifecycle
@@ -2295,10 +2304,23 @@ async function createWindow() {
   createdWebContents.on("will-navigate", preventUntrustedNavigation);
   createdWebContents.on("will-redirect", preventUntrustedNavigation);
   createdWebContents.on("will-attach-webview", (event) => event.preventDefault());
+  // Everything stays denied except fullscreen, which the video player's own
+  // fullscreen button needs, and only for this window's trusted main frame.
   createdWebContents.session.setPermissionRequestHandler(
-    (_webContents, _permission, callback) => callback(false)
+    (requester, permission, callback, details) =>
+      callback(
+        permission === "fullscreen" &&
+          requester === createdWebContents &&
+          details?.isMainFrame === true &&
+          isTrustedRendererUrl(details.requestingUrl)
+      )
   );
-  createdWebContents.session.setPermissionCheckHandler(() => false);
+  createdWebContents.session.setPermissionCheckHandler(
+    (requester, permission, _origin, details) =>
+      permission === "fullscreen" &&
+      requester === createdWebContents &&
+      details?.isMainFrame === true
+  );
 
   disposeMainWindowActivity?.();
   const createdWindowActivityDisposer = attachWindowActivity(createdWindow, (activity) => {
@@ -2412,14 +2434,23 @@ async function createWindow() {
 
   const saveCreatedWindowBounds = () => {
     if (mainWindow !== createdWindow || createdWindow.isDestroyed()) return;
+    if (createdWindow.isFullScreen() || createdWindow.isMinimized()) return;
+    // Normal bounds, so un-maximizing after a restart restores the old size.
     saveSettingsPartial(
-      { windowBounds: createdWindow.getBounds() },
+      {
+        windowBounds: {
+          ...createdWindow.getNormalBounds(),
+          maximized: createdWindow.isMaximized(),
+        },
+      },
       getActiveProfileId(),
       { debounce: true }
     ).catch(console.error);
   };
   createdWindow.on("moved", saveCreatedWindowBounds);
   createdWindow.on("resized", saveCreatedWindowBounds);
+  createdWindow.on("maximize", saveCreatedWindowBounds);
+  createdWindow.on("unmaximize", saveCreatedWindowBounds);
   let closeApprovedAfterReviewFlush = false;
   let closeReviewFlushPromise = null;
   const holdCloseForReviewSessionFlush = (event) => {
@@ -4178,6 +4209,23 @@ ipcMain.handle(
       console.log(
         `Found ${enrichedVideoCount} video files in ${normalizedRoot} (recursive: ${recursive})`
       );
+
+      if (currentSettings?.proxyPlaybackEnabled) {
+        // Newest first: fresh generations are the ones being reviewed.
+        const warmPaths = entries
+          .slice()
+          .sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs)
+          .map((entry) => entry.filePath);
+        void proxyManager
+          .warm(warmPaths, {
+            isEnabled: () => Boolean(currentSettings?.proxyPlaybackEnabled),
+          })
+          .catch((error) =>
+            console.warn("[proxy] Background generation stopped", error)
+          );
+      } else {
+        proxyManager.cancelWarm();
+      }
 
       const libraryTree = metadataStore.getLibraryTree(normalizedRoot);
       return {

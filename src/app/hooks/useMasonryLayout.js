@@ -154,6 +154,7 @@ export function useMasonryLayout({
   const previousLayoutRef = useRef(null);
   const viewportHeightRef = useRef(0);
   const signatureByIdRef = useRef(new Map());
+  const baseRatioByIdRef = useRef(new Map());
   const aspectOverridesRef = useRef(new Map());
   const pendingAspectOverridesRef = useRef(new Map());
   const aspectFlushFrameRef = useRef(null);
@@ -300,10 +301,14 @@ export function useMasonryLayout({
 
   const signatureState = useMemo(() => {
     const signatures = new Map();
+    const baseRatios = new Map();
     layoutVideos.forEach((video) => {
-      if (video?.id != null) signatures.set(video.id, fileSignature(video));
+      if (video?.id == null) return;
+      signatures.set(video.id, fileSignature(video));
+      baseRatios.set(video.id, baseAspectRatio(video));
     });
     signatureByIdRef.current = signatures;
+    baseRatioByIdRef.current = baseRatios;
     return signatures;
   }, [layoutVideos]);
 
@@ -547,6 +552,19 @@ export function useMasonryLayout({
         if (
           previous?.signature === entry.signature &&
           previous?.ratio === entry.ratio
+        ) {
+          return;
+        }
+        // Most clips load with the ratio the index already gave the layout.
+        // Repositioning the whole folder for those is wasted work. The
+        // tolerance absorbs the rounding of a downscaled preview.
+        const laidOutRatio =
+          previous?.signature === entry.signature
+            ? previous.ratio
+            : baseRatioByIdRef.current.get(pendingId);
+        if (
+          laidOutRatio > 0 &&
+          Math.abs(entry.ratio - laidOutRatio) / laidOutRatio < 0.01
         ) {
           return;
         }

@@ -1,21 +1,33 @@
 const crypto = require("crypto");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { createChildProcessRunner } = require("./child-process-runner");
 
 const DEFAULTS = Object.freeze({
   cacheFolderName: "proxy-cache",
   indexFileName: "index.json",
-  maxDiskBytes: 1024 * 1024 * 1024,
-  maxEntries: 512,
+  maxDiskBytes: 5 * 1024 * 1024 * 1024,
+  maxEntries: 20_000,
   concurrency: 1,
-  maxPending: 4,
+  // One screenful of visible cards must fit, or they are refused as "busy".
+  maxPending: 256,
   maxResolveInFlight: 64,
   timeoutMs: 120_000,
   maxStdoutBytes: 1024 * 1024,
   maxStderrBytes: 256 * 1024,
   persistDelayMs: 500,
 });
+
+// Part of every cache key, so changing the encoding below never serves files
+// made with the previous settings.
+const PROXY_FORMAT_VERSION = "tile-360-v1";
+
+// Grid tiles are at most 650px wide and usually 150-400px, so a 360px short
+// side is enough. Smaller sources are never enlarged.
+const PROXY_SCALE_FILTER =
+  "scale=w='if(gt(iw,ih),-2,trunc(min(360,iw)/2)*2)'" +
+  ":h='if(gt(iw,ih),trunc(min(360,ih)/2)*2,-2)'";
 
 function finiteInteger(value, fallback, minimum = 0) {
   const numeric = Number(value);
@@ -47,6 +59,8 @@ function sourceSignature(filePath, stats) {
   const mtimeMs = Math.max(0, Number(stats?.mtimeMs) || 0);
   return crypto
     .createHash("sha256")
+    .update(PROXY_FORMAT_VERSION)
+    .update("\0")
     .update(path.resolve(filePath))
     .update("\0")
     .update(String(size))
@@ -62,19 +76,29 @@ function defaultProxyArguments(sourcePath, outputPath) {
     "error",
     "-nostdin",
     "-y",
+    // Before -i, this caps the decoder. Left out, ffmpeg starts about one
+    // decoding thread per core for every job.
+    "-threads",
+    "1",
     "-i",
     sourcePath,
     "-map",
     "0:v:0",
+    "-filter_threads",
+    "1",
     "-vf",
-    "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+    PROXY_SCALE_FILTER,
     "-an",
     "-c:v",
     "libx264",
     "-preset",
     "veryfast",
     "-crf",
-    "30",
+    "26",
+    "-g",
+    "24",
+    "-threads",
+    "1",
     "-pix_fmt",
     "yuv420p",
     "-movflags",
@@ -320,6 +344,37 @@ class ProxyManager {
     }
   }
 
+  /**
+   * Generate proxies for a whole folder in the background. Feeds the queue one
+   * free slot at a time, so requests from visible cards never wait behind it.
+   * A newer call replaces an older one.
+   */
+  async warm(filePaths, { ownerId = "warm", isEnabled = () => true } = {}) {
+    const token = (this.warmToken = {});
+    for (const filePath of filePaths) {
+      while (this.warmToken === token && this.inFlight.size >= this.concurrency) {
+        await Promise.race(
+          Array.from(this.inFlight.values(), (task) => task.promise)
+        );
+      }
+      if (
+        this.warmToken !== token ||
+        this.closed ||
+        !this.initialized ||
+        this.ffmpegAvailable === false ||
+        !isEnabled()
+      ) {
+        return false;
+      }
+      await this.resolveSource({ filePath, enabled: true, ownerId });
+    }
+    return true;
+  }
+
+  cancelWarm() {
+    this.warmToken = null;
+  }
+
   async resolveProtocolProxy(signature) {
     const normalizedSignature = String(signature || "").toLowerCase();
     if (
@@ -436,6 +491,7 @@ class ProxyManager {
     if (this.closed) {
       throw new Error("ProxyManager is shut down");
     }
+    this.cancelWarm();
     const nextProfilePath =
       profilePath === null || profilePath === undefined
         ? null
@@ -465,6 +521,7 @@ class ProxyManager {
 
   async shutdown() {
     if (this.closed) return this.getSnapshot();
+    this.cancelWarm();
     this.closed = true;
     this.generation += 1;
     this.#clearPersistTimer();
@@ -721,6 +778,8 @@ class ProxyManager {
     const args = this.buildArguments(task.originalPath, task.tempPath);
     await this.runner.run(this.ffmpegPath, args, {
       ownerId: task.runnerOwnerId,
+      // Previews are optional work: playback always gets the CPU first.
+      priority: os.constants.priority.PRIORITY_LOW,
       timeoutMs: this.timeoutMs,
       maxStdoutBytes: this.maxStdoutBytes,
       maxStderrBytes: this.maxStderrBytes,

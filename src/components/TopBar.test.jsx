@@ -124,7 +124,7 @@ describe("TopBar", () => {
     expect(within(menu).getByRole("menuitemradio", { name: "Balanced" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Static + Hover" }));
     expect(props.onPlaybackModeChange).toHaveBeenCalledWith("static-hover");
-    expect(within(menu).getByRole("menuitemcheckbox", { name: "Playback proxies (720p)" })).toBeDisabled();
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "Fast grid previews (360p)" })).toBeDisabled();
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Playback details in the status line" }));
     expect(props.onPlaybackDetailsToggle).toHaveBeenCalled();
     expect(within(menu).getByText(/3 of 6 decoders in use · Linux: hardware video decode was not detected/)).toBeVisible();

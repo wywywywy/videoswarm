@@ -1,8 +1,33 @@
 # 🐝 Video Swarm
 
+> [!NOTE]
+> **This is a modified fork of [Cerzi/videoswarm](https://github.com/Cerzi/videoswarm)**, focused on
+> making large folders faster to browse. It is based on upstream commit
+> [`eb70851`](https://github.com/Cerzi/videoswarm/commit/eb70851) (v0.6.0-rc.6) and was first
+> modified in December 2026. It is not maintained or endorsed by the original author.
+> The release badge and download links in this README point to the original project,
+> whose builds do not include these changes.
+
+## Changes in this fork
+
+- **Fast grid previews.** The optional 720p playback proxies are now 360p
+  previews, prepared in the background for the whole folder, newest clips
+  first. Originals are never modified, and fullscreen still plays them. This
+  is off by default and needs FFmpeg. Turn it on in **Preferences > Playback**,
+  then reopen the folder.
+- **Larger preview cache.** Up to 5 GB or 20,000 previews are kept, up from
+  1 GB or 512. The least recently used are removed first.
+- **Playback comes first.** Preview generation runs at low priority with a
+  limited number of FFmpeg jobs and threads.
+- **Less work while scrolling.** The grid no longer recalculates the position
+  of every clip when one loads with the size it was already given.
+- **Fullscreen and window fixes.** The video player's own fullscreen button
+  works again, and the window reopens maximized if it was closed that way.
+
+---
+
 [![GitHub release](https://img.shields.io/github/v/release/Cerzi/videoswarm?include_prereleases&sort=semver)](https://github.com/Cerzi/videoswarm/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-
 
 I got tired of manually opening tens or hundreds of ComfyUI video outputs to try and find an old workflow or get a quick overview of the quality of a large batch run. **Video Swarm** was born because I couldn't find any existing software that does this: tile a large number of videos, all playing at once, with seamless scrolling through subdirectories and quick file operations. I figured I'm not the only one who would find this useful, so I've open-sourced it.
 
@@ -11,6 +36,7 @@ If VideoSwarm has been helpful and you'd like to chip in, you can support develo
 <img width="2226" height="1378" alt="image" src="https://github.com/user-attachments/assets/dfa870c7-5007-465e-9c01-457d4f049acb" />
 
 https://github.com/user-attachments/assets/85845a4e-488d-4817-806c-a39bc290aabc
+
 <p><em>new features overview</em></p>
 
 ---
@@ -35,7 +61,7 @@ https://github.com/user-attachments/assets/85845a4e-488d-4817-806c-a39bc290aabc
 
 ## Purpose
 
-Traditional file browsers show static thumbnails and provide limited ways to compare videos at scale. Video Swarm is designed for use cases where *motion* matters and where collections may contain hundreds or thousands of files, such as:
+Traditional file browsers show static thumbnails and provide limited ways to compare videos at scale. Video Swarm is designed for use cases where _motion_ matters and where collections may contain hundreds or thousands of files, such as:
 
 - Reviewing outputs from AI video generation workflows (e.g. ComfyUI)
 - Seeing a clear overview of video training datasets for AI training
@@ -53,7 +79,7 @@ Traditional file browsers show static thumbnails and provide limited ways to com
   retaining complete logical navigation for large collections.
 - **Balanced**, **Adaptive Motion**, **All Motion**, and **Static + Hover**
   playback modes cover efficient review through fully uncapped visible motion.
-- Optional bounded 720p playback proxies are available when native tooling is
+- Optional bounded 360p grid previews are available when native tooling is
   present; source media is never modified.
 - Off-screen, hidden-window, and stale-collection media resources are released
   deterministically.
@@ -234,10 +260,12 @@ before reinstalling. Apt can finish installing this package and then fail while
 retrying an unrelated pending kernel or DKMS transaction.
 
 ### Prerequisites
+
 - **Node.js 22.12.0 or later**
   > Note: Electron 43 requires Node 22.12.0+, and some dependencies such as `better-sqlite3@12`, `conf@14`, and `electron-store@10` require Node 20+.
 
 ### Setup
+
 ```bash
 git clone https://github.com/Cerzi/videoswarm.git
 cd videoswarm
@@ -249,22 +277,27 @@ such as `better-sqlite3` are rebuilt against the bundled Electron runtime on Win
 Linux with no extra setup.
 
 ### Development
+
 Run Vite + Electron together with hot reload:
+
 ```bash
 npm run electron:dev
 ```
 
 ### Production Build
+
 ```bash
 npm run electron:build   # packaged app for current platform
 ```
 
 ### Other build targets:
+
 - `electron:dist` – build without publishing
 - `electron:pack` – unpacked application directory for development/package
   smoke testing, not a portable release artifact
 
 ### Project Structure
+
 ```css
 src/
   components/          React components (VideoCard, ContextMenu, FullScreenModal, RecentFolders)
@@ -275,6 +308,7 @@ preload.js             IPC bridge
 ```
 
 ### Usage
+
 1. Start the application
 2. Open a folder and optionally pin it in the Library
 3. Choose a folder scope and playback mode for the current workload

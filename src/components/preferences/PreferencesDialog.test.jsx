@@ -90,7 +90,7 @@ describe("PreferencesDialog", () => {
 
   it("explains why proxies are unavailable", () => {
     render(<PreferencesDialog open onClose={vi.fn()} {...playbackProps()} proxyPlaybackAvailable={false} />);
-    expect(screen.getByRole("checkbox", { name: /Playback proxies/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Fast grid previews/ })).toBeDisabled();
     expect(screen.getByText(/Needs FFmpeg/)).toBeInTheDocument();
   });
 

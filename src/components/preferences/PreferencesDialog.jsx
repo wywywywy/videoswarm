@@ -90,10 +90,10 @@ function PlaybackSection({
             onChange={() => onProxyPlaybackToggle?.()}
           />
           <span>
-            <span className="preferences__choice-label">Playback proxies (720p)</span>
+            <span className="preferences__choice-label">Fast grid previews (360p)</span>
             <span className="preferences__hint">
               {proxyPlaybackAvailable
-                ? "Plays large clips from a smaller cached copy, so more of them can play at once."
+                ? "Plays tiles from small cached copies, made in the background. Fullscreen always uses the original."
                 : "Needs FFmpeg, which was not found on this computer."}
             </span>
           </span>

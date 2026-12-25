@@ -176,6 +176,32 @@ describe("ProxyManager", () => {
     );
   });
 
+  it("warms a folder one slot at a time and yields to a newer folder", async () => {
+    const { root, profilePath } = await makeFixture();
+    const paths = await Promise.all(
+      ["a.mp4", "b.mp4", "c.mp4"].map((name) => makeSource(root, name, name))
+    );
+    const other = await makeSource(root, "other.mp4", "other");
+    const runner = new FakeRunner({ deferred: true, outputBytes: 8 });
+    const manager = createProxyManager({ runner, persistDelayMs: 1 });
+    await manager.init(profilePath);
+
+    const first = manager.warm(paths);
+    await vi.waitFor(() => expect(runner.run).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runner.run).toHaveBeenCalledTimes(1);
+
+    const second = manager.warm([other]);
+    await runner.completeAll();
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(true);
+    expect(runner.run).toHaveBeenCalledTimes(2);
+    expect(runner.run.mock.calls[1][1]).toContain(path.resolve(other));
+    await runner.completeAll();
+    await waitForIdle(manager);
+    await manager.shutdown();
+  });
+
   it("returns originals when disabled and deduplicates enabled generation", async () => {
     const { root, profilePath } = await makeFixture();
     const sourcePath = await makeSource(root, "clip.mp4", "untouched-original");
@@ -208,9 +234,11 @@ describe("ProxyManager", () => {
     expect(first).toMatchObject({ status: "queued", pending: true });
     expect(duplicate).toMatchObject({ status: "pending", pending: true });
     expect(runner.run).toHaveBeenCalledTimes(1);
-    expect(runner.run.mock.calls[0][1]).toContain(
-      "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2"
-    );
+    const args = runner.run.mock.calls[0][1];
+    expect(args[args.indexOf("-vf") + 1]).toContain("min(360,ih)");
+    // The first -threads must precede -i, or decoding uses every core.
+    expect(args.indexOf("-threads")).toBeLessThan(args.indexOf("-i"));
+    expect(runner.run.mock.calls[0][2].priority).toBeGreaterThan(0);
 
     await runner.completeAll();
     await waitForIdle(manager);

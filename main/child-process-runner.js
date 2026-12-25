@@ -1,3 +1,4 @@
+const os = require("os");
 const { spawn: defaultSpawn } = require("child_process");
 
 const DEFAULTS = Object.freeze({
@@ -132,6 +133,7 @@ class ChildProcessRunner {
       args: Array.isArray(args) ? args.slice() : [],
       ownerId: normalizeOwnerId(options.ownerId),
       spawnOptions: options.spawnOptions || {},
+      priority: Number.isInteger(options.priority) ? options.priority : null,
       timeoutMs: finiteInteger(options.timeoutMs, this.timeoutMs, 1),
       maxStdoutBytes: finiteInteger(
         options.maxStdoutBytes,
@@ -244,6 +246,14 @@ class ChildProcessRunner {
         })
       );
       return;
+    }
+
+    if (job.priority !== null && child?.pid) {
+      try {
+        os.setPriority(child.pid, job.priority);
+      } catch {
+        // Best effort: the process may already have exited.
+      }
     }
 
     const handleStdout = (chunk) => this.#handleOutput(job, "stdout", chunk);
